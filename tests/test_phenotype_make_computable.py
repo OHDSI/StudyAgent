@@ -456,6 +456,49 @@ def test_grounded_propose_mode_uses_terms_and_rejects_invented_concepts():
     assert result["proposal_validation_errors"][0]["msg"] == "proposed_concept_not_in_grounded_candidates"
 
 
+class _ManyGroundedCandidatesMcp(_Mcp):
+    def call_tool(self, name, arguments):
+        if name == "vocab_search_standard":
+            return {
+                "concepts": [
+                    {"conceptId": 1, "conceptName": "First", "domainId": "Condition", "standardConcept": "S"},
+                    {"conceptId": 2, "conceptName": "Second", "domainId": "Condition", "standardConcept": "S"},
+                    {"conceptId": 3, "conceptName": "Third", "domainId": "Condition", "standardConcept": "S"},
+                ]
+            }
+        return super().call_tool(name, arguments)
+
+
+def test_grounded_propose_respects_candidate_limit_across_expanded_terms():
+    scope = {"index_event": "Parent condition", "criterion_domains": {"Parent condition": "Condition"}, "entry_limit": "First", "prior_observation": 0, "index_day_boundary": "included", "windows": "none", "exit_strategy": "observation"}
+    agent = StudyAgent(mcp_client=_ManyGroundedCandidatesMcp())
+    responses = iter([
+        LLMCallResult(status="ok", parsed_content={"terms": ["Parent condition", "Related condition"]}),
+        LLMCallResult(status="ok", parsed_content={
+            "status": "ok",
+            "scope_check": {},
+            "candidate_assessments": [
+                {"concept_id": 1, "precision_eligible": True, "rationale": "matches"},
+                {"concept_id": 2, "precision_eligible": False, "rationale": "not selected"},
+            ],
+            "concept_sets": [],
+            "cohort_plan": {"mode": "condition_entry", "entry_limit": "First", "prior_observation_days": 0, "exit_strategy": "observation", "era_days": 0},
+            "assumptions": [],
+            "warnings": [],
+        }),
+    ])
+    agent._call_llm = lambda prompt, required_keys: next(responses)
+
+    result = agent.run_phenotype_make_computable_flow(
+        "earliest parent condition", True, scope, "propose", concept_build_mode="grounded", candidate_limit=2
+    )
+
+    assert result["status"] == "needs_concept_review"
+    assert result["concept_provenance"]["standard_candidate_count"] == 2
+    assert {candidate["conceptId"] for candidate in result["concept_candidates"]} == {1, 2}
+    assert {assessment["concept_id"] for assessment in result["proposed_plan"]["candidate_assessments"]} == {1, 2}
+
+
 
 class _RelationshipMcp(_Mcp):
     def call_tool(self, name, arguments):
