@@ -4469,6 +4469,25 @@ class StudyAgent(PhenotypeRecommendationMixin):
                         "details": standard_result,
                     }
                 raw_candidates = standard_payload.get("concepts") or []
+                # Grounded mode searches several LLM-suggested terms. Keep the
+                # proposal payload within the same bounded candidate contract as
+                # search-only mode: every direct candidate needs an LLM
+                # assessment, so passing the full union can exceed the model's
+                # completion budget before it can produce a complete JSON plan.
+                unique_raw_candidates: List[Dict[str, Any]] = []
+                seen_raw_candidate_ids: set[int] = set()
+                for row in raw_candidates:
+                    concept_id = row.get("conceptId")
+                    if concept_id in (None, ""):
+                        continue
+                    normalized_concept_id = int(concept_id)
+                    if normalized_concept_id in seen_raw_candidate_ids:
+                        continue
+                    seen_raw_candidate_ids.add(normalized_concept_id)
+                    unique_raw_candidates.append(row)
+                    if len(unique_raw_candidates) >= request.candidate_limit:
+                        break
+                raw_candidates = unique_raw_candidates
                 direct_candidate_ids = {int(row["conceptId"]) for row in raw_candidates if row.get("conceptId") not in (None, "")}
                 relationship_ids = ["Ontology-descendant", "Patient context", "Lexical via standard"]
                 raw_candidate_ids = [int(row.get("conceptId")) for row in raw_candidates if row.get("conceptId") not in (None, "")]

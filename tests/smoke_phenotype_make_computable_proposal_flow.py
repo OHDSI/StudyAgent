@@ -44,6 +44,10 @@ def main() -> int:
         },
         "concept_review_mode": "propose",
         "concept_build_mode": "grounded",
+        # Every direct candidate must receive an LLM assessment. Keep this live
+        # smoke within the configured model's completion budget while still
+        # exercising grounded term expansion and proposal validation.
+        "candidate_limit": 2,
         "concept_sets": [],
         "review_delivery": "inline",
     }
