@@ -1641,7 +1641,7 @@ class StudyAgent(PhenotypeRecommendationMixin):
         retrieved_candidates = full.get("results") or []
         retrieved_count = len(retrieved_candidates)
         all_candidates, exclusion_diagnostics = self._apply_metadata_exclusions(retrieved_candidates, exclude_metadata)
-        exclusion_count = len(exclusion_diagnostics)
+        exclusion_count = len(exclusion_diagnostics.get("excluded_ids") or [])
         if candidate_limit is None:
             candidate_limit = int(os.getenv("LLM_CANDIDATE_LIMIT", "5"))
         candidate_limit = max(0, int(candidate_limit))
