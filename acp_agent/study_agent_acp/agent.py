@@ -4668,6 +4668,7 @@ class StudyAgent(PhenotypeRecommendationMixin):
                 seen_ids = set()
                 for set_index, concept_set in enumerate(proposed_plan.get("concept_sets") or []):
                     positive_items: List[Dict[str, Any]] = []
+                    descendant_ancestor_ids: set[int] = set()
                     for item_index, item in enumerate(concept_set.get("items") or []):
                         concept_id = int(item["concept_id"])
                         if concept_id not in candidate_by_id:
@@ -4706,10 +4707,17 @@ class StudyAgent(PhenotypeRecommendationMixin):
                                 })
                             if not item.get("is_excluded"):
                                 positive_items.append({"conceptId": concept_id})
-                    if positive_items and ontology_descendant_pairs:
+                                if item.get("include_descendants"):
+                                    descendant_ancestor_ids.add(concept_id)
+                    active_descendant_pairs = [
+                        pair
+                        for pair in ontology_descendant_pairs
+                        if pair["ancestor_concept_id"] in descendant_ancestor_ids
+                    ]
+                    if positive_items and active_descendant_pairs:
                         deduped = self.call_tool(
                             "vocab_remove_descendants",
-                            {"concepts": positive_items, "ancestor_pairs": ontology_descendant_pairs},
+                            {"concepts": positive_items, "ancestor_pairs": active_descendant_pairs},
                         )
                         deduped_payload = deduped.get("full_result") or {}
                         if deduped.get("status") != "ok" or deduped_payload.get("error"):
