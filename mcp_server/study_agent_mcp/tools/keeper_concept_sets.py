@@ -134,7 +134,12 @@ def _apply_phoebe_expansion_controls(
     concepts: List[Dict[str, Any]],
     requested_relationship_ids: List[str] | None = None,
 ) -> tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    deduped = _dedupe_concepts(concepts)
+    normalized = [
+        item
+        for concept in concepts
+        if isinstance(concept, dict)
+        and (item := _normalize_concept(concept)).get("conceptId")
+    ]
     requested = [value for value in (requested_relationship_ids or []) if value]
     configured = _parse_csv_env("PHOEBE_RELATIONSHIP_IDS")
 
@@ -146,7 +151,9 @@ def _apply_phoebe_expansion_controls(
 
     if allowed_relationships:
         allowed = set(allowed_relationships)
-        deduped = [concept for concept in deduped if str(concept.get("relationshipId") or "") in allowed]
+        normalized = [concept for concept in normalized if str(concept.get("relationshipId") or "") in allowed]
+
+    deduped = _dedupe_concepts(normalized)
 
     max_per_relationship = _parse_int_env("PHOEBE_MAX_CONCEPTS_PER_RELATIONSHIP")
     if max_per_relationship > 0:
@@ -499,7 +506,12 @@ def _iter_phoebe_bulk_concepts(payload: Any) -> List[Dict[str, Any]]:
             concepts = row.get("results")
         if not isinstance(concepts, list):
             continue
-        for concept in _dedupe_concepts(concepts):
+        for raw_concept in concepts:
+            if not isinstance(raw_concept, dict):
+                continue
+            concept = _normalize_concept(raw_concept)
+            if not concept.get("conceptId"):
+                continue
             if concept.get("sourceConceptId") in (None, ""):
                 concept["sourceConceptId"] = source_concept_id
             related.append(concept)
@@ -555,7 +567,7 @@ def _phoebe_via_hecate(concept_ids: List[int], relationship_ids: List[str] | Non
     )
     related = _phoebe_via_hecate_bulk(concept_ids, relationship_ids, timeout, endpoint)
     raw_deduped = _dedupe_concepts(related)
-    filtered, controls = _apply_phoebe_expansion_controls(raw_deduped, relationship_ids)
+    filtered, controls = _apply_phoebe_expansion_controls(related, relationship_ids)
     logger.debug(
         "phoebe provider=hecate_api seconds=%.2f raw_results=%s final_results=%s relationships=%s applied_relationship_ids=%s max_per_relationship=%s max_total=%s",
         time.perf_counter() - started,
@@ -640,7 +652,7 @@ def _phoebe_via_db(concept_ids: List[int], relationship_ids: List[str] | None) -
             }
         )
     raw_deduped = _dedupe_concepts(concepts)
-    filtered, controls = _apply_phoebe_expansion_controls(raw_deduped, relationship_ids)
+    filtered, controls = _apply_phoebe_expansion_controls(concepts, relationship_ids)
     logger.debug(
         "phoebe provider=db engine=<not shown - check config> query_seconds=%.2f total_seconds=%.2f rows=%s raw_results=%s final_results=%s relationships=%s applied_relationship_ids=%s max_per_relationship=%s max_total=%s",
         query_seconds,
@@ -954,12 +966,19 @@ def register(mcp: object) -> None:
         related_concepts: List[Dict[str, Any]] | None = None,
     ) -> Dict[str, Any]:
         relationships = set(relationship_ids or [])
-        concepts = _dedupe_concepts(related_concepts or [])
-        if concepts:
+        normalized_inline = [
+            item
+            for concept in (related_concepts or [])
+            if isinstance(concept, dict)
+            and (item := _normalize_concept(concept)).get("conceptId")
+        ]
+        if normalized_inline:
             if relationships:
-                concepts = [concept for concept in concepts if concept.get("relationshipId") in relationships]
+                normalized_inline = [
+                    concept for concept in normalized_inline if concept.get("relationshipId") in relationships
+                ]
+            concepts = _dedupe_concepts(normalized_inline)
             return with_meta(
-
                 {"concepts": concepts, "count": len(concepts), "provider": provider or "inline_results"},
                 "phoebe_related_concepts",
             )
